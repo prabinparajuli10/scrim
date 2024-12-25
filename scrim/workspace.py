@@ -38,3 +38,31 @@ PROPERTIES = [
 # Custom fields as they exist in the internal project. `gid` values differ
 # between projects in real Asana, which is the whole reason the mirror has to
 # map them rather than copy them.
+INTERNAL_FIELDS = [
+    {"gid": "cf_100", "name": "Status", "type": "enum",
+     "enum_options": [
+         {"gid": "eo_1", "name": "Listed"}, {"gid": "eo_2", "name": "Under Offer"},
+         {"gid": "eo_3", "name": "Settled"}, {"gid": "eo_4", "name": "Withdrawn"},
+     ]},
+    {"gid": "cf_101", "name": "List Price", "type": "number"},
+    {"gid": "cf_102", "name": "Agent", "type": "text"},
+    {"gid": "cf_103", "name": "Settlement Date", "type": "date"},
+    {"gid": "cf_104", "name": "Seller Walk-Away", "type": "number"},
+    {"gid": "cf_105", "name": "Commission Split", "type": "text"},
+    {"gid": "cf_106", "name": "Vendor Motivation", "type": "text"},
+    {"gid": "cf_107", "name": "Internal Notes", "type": "text"},
+]
+
+# The same fields as they exist in the client-facing project. Different gids,
+# different enum option gids, and only the ones the policy allows.
+CLIENT_FIELDS = [
+    {"gid": "cf_200", "name": "Status", "type": "enum",
+     "enum_options": [
+         {"gid": "eo_9", "name": "Listed"}, {"gid": "eo_8", "name": "Under Offer"},
+         {"gid": "eo_7", "name": "Settled"}, {"gid": "eo_6", "name": "Withdrawn"},
+     ]},
+    {"gid": "cf_201", "name": "List Price", "type": "number"},
+    {"gid": "cf_202", "name": "Agent", "type": "text"},
+    {"gid": "cf_203", "name": "Settlement Date", "type": "date"},
+]
+
