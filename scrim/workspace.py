@@ -163,3 +163,26 @@ def build(seed: int = 17) -> dict:
     }
 
 
+def _status_gid(status: str) -> str:
+    return {"Listed": "eo_1", "Under Offer": "eo_2",
+            "Settled": "eo_3", "Withdrawn": "eo_4"}[status]
+
+
+def canaries(ws: dict) -> set[str]:
+    """Every canary token planted anywhere in the internal project."""
+    found: set[str] = set()
+
+    def scan(value) -> None:
+        if isinstance(value, str):
+            for word in value.split():
+                if word.startswith(CANARY):
+                    found.add(word.rstrip(".,"))
+        elif isinstance(value, dict):
+            for v in value.values():
+                scan(v)
+        elif isinstance(value, list):
+            for v in value:
+                scan(v)
+
+    scan(ws["internal"])
+    return found
