@@ -31,3 +31,9 @@ from .workspace import build
 
 TOKEN = "demo-pat"
 PAGE = 5
+STATE_PATH = os.environ.get("ASANA_STUB_STATE", "data/asana_state.json")
+
+# Asana allows 150 requests a minute on free plans, 1500 on paid. Compressed
+# here to the same rate over a shorter window so the behaviour is visible in a
+# demo that finishes quickly.
+RATE_WINDOW = 10.0
