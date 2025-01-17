@@ -37,3 +37,28 @@ STATE_PATH = os.environ.get("ASANA_STUB_STATE", "data/asana_state.json")
 # here to the same rate over a shorter window so the behaviour is visible in a
 # demo that finishes quickly.
 RATE_WINDOW = 10.0
+RATE_LIMIT = 25
+
+
+class _State:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.ws = self._load()
+        self.calls: list[float] = []
+        self.next_gid = 5000
+
+    def _load(self) -> dict:
+        if os.path.exists(STATE_PATH):
+            try:
+                with open(STATE_PATH, encoding="utf-8") as fh:
+                    return json.load(fh)
+            except (OSError, ValueError):
+                pass
+        return build()
+
+    def save(self) -> None:
+        os.makedirs(os.path.dirname(STATE_PATH) or ".", exist_ok=True)
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(self.ws, fh, indent=2)
+
+
