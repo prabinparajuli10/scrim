@@ -62,3 +62,13 @@ class _State:
             json.dump(self.ws, fh, indent=2)
 
 
+STATE = _State()
+
+
+def project(gid: str) -> dict | None:
+    for p in STATE.ws.values():
+        if p["gid"] == gid:
+            return p
+    return None
+
+
