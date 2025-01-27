@@ -72,3 +72,156 @@ def project(gid: str) -> dict | None:
     return None
 
 
+class Handler(BaseHTTPRequestHandler):
+    def _json(self, code: int, payload: dict, headers: dict | None = None) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorised(self) -> bool:
+        return self.headers.get("Authorization") == f"Bearer {TOKEN}"
+
+    def _throttled(self) -> bool:
+        now = time.time()
+        with STATE.lock:
+            STATE.calls = [t for t in STATE.calls if now - t < RATE_WINDOW]
+            STATE.calls.append(now)
+            over = len(STATE.calls) > RATE_LIMIT
+        if over:
+            self._json(429, {"errors": [{"message": "Too Many Requests"}]},
+                       {"Retry-After": "2"})
+            return True
+        return False
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}").get("data", {})
+
+    def log_message(self, *_a) -> None:
+        pass
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        if not self._authorised():
+            self._json(401, {"errors": [{"message": "Not Authorized"}]})
+            return
+        if self._throttled():
+            return
+
+        parts = parsed.path.strip("/").split("/")
+
+        # /api/1.0/projects/{gid}/tasks
+        if len(parts) == 5 and parts[2] == "projects" and parts[4] == "tasks":
+            p = project(parts[3])
+            if p is None:
+                self._json(404, {"errors": [{"message": "project not found"}]})
+                return
+            fields = set((query.get("opt_fields") or [""])[0].split(","))
+            offset = int((query.get("offset") or ["0"])[0])
+            limit = int((query.get("limit") or [str(PAGE)])[0])
+
+            rows = p["tasks"][offset:offset + limit]
+            # Opt-in fields. Without opt_fields you get the bare minimum, which
+            # is exactly what Asana does and exactly what catches people out.
+            out = [_project_task(t, fields) for t in rows]
+            nxt = offset + limit
+            self._json(200, {
+                "data": out,
+                "next_page": ({"offset": str(nxt), "path": parsed.path}
+                              if nxt < len(p["tasks"]) else None),
+            })
+            return
+
+        # /api/1.0/projects/{gid}
+        if len(parts) == 4 and parts[2] == "projects":
+            p = project(parts[3])
+            self._json(200 if p else 404, {"data": p} if p else
+                       {"errors": [{"message": "project not found"}]})
+            return
+
+        self._json(404, {"errors": [{"message": "no such endpoint"}]})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        if not self._authorised():
+            self._json(401, {"errors": [{"message": "Not Authorized"}]})
+            return
+        if self._throttled():
+            return
+
+        parts = parsed.path.strip("/").split("/")
+        data = self._body()
+
+        if len(parts) == 3 and parts[2] == "tasks":
+            target = project(data.get("projects", [None])[0])
+            if target is None:
+                self._json(400, {"errors": [{"message": "unknown project"}]})
+                return
+            with STATE.lock:
+                STATE.next_gid += 1
+                gid = f"mir_{STATE.next_gid}"
+                task = {"gid": gid, **{k: v for k, v in data.items() if k != "projects"}}
+                target["tasks"].append(task)
+                STATE.save()
+            self._json(201, {"data": task})
+            return
+
+        self._json(404, {"errors": [{"message": "no such endpoint"}]})
+
+    def do_PUT(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        if not self._authorised():
+            self._json(401, {"errors": [{"message": "Not Authorized"}]})
+            return
+        if self._throttled():
+            return
+        parts = parsed.path.strip("/").split("/")
+        data = self._body()
+        if len(parts) == 4 and parts[2] == "tasks":
+            with STATE.lock:
+                for p in STATE.ws.values():
+                    for t in p["tasks"]:
+                        if t["gid"] == parts[3]:
+                            t.update(data)
+                            STATE.save()
+                            self._json(200, {"data": t})
+                            return
+            self._json(404, {"errors": [{"message": "task not found"}]})
+            return
+        self._json(404, {"errors": [{"message": "no such endpoint"}]})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        if not self._authorised():
+            self._json(401, {"errors": [{"message": "Not Authorized"}]})
+            return
+        parts = parsed.path.strip("/").split("/")
+        if len(parts) == 4 and parts[2] == "tasks":
+            with STATE.lock:
+                for p in STATE.ws.values():
+                    before = len(p["tasks"])
+                    p["tasks"] = [t for t in p["tasks"] if t["gid"] != parts[3]]
+                    if len(p["tasks"]) != before:
+                        STATE.save()
+                        self._json(200, {"data": {}})
+                        return
+            self._json(404, {"errors": [{"message": "task not found"}]})
+            return
+        self._json(404, {"errors": [{"message": "no such endpoint"}]})
+
+
+def _project_task(task: dict, fields: set[str]) -> dict:
+    out = {"gid": task["gid"], "name": task["name"]}
+    for f in fields:
+        f = f.strip()
+        if f and f in task:
+            out[f] = task[f]
+    return out
+
+
