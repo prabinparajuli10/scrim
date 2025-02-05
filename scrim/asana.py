@@ -225,3 +225,101 @@ def _project_task(task: dict, fields: set[str]) -> dict:
     return out
 
 
+def start(port: int = 8800) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def reset() -> None:
+    if os.path.exists(STATE_PATH):
+        os.remove(STATE_PATH)
+    global STATE
+    STATE = _State()
+
+
+# ---------------------------------------------------------------------------
+
+
+class AsanaError(Exception):
+    def __init__(self, status: int, body: str):
+        super().__init__(f"asana returned {status}: {body[:200]}")
+        self.status = status
+
+
+class Client:
+    """Follows `next_page.offset` rather than counting pages, and always asks
+    for the fields it needs. Both are the difference between a sync that works
+    on twelve tasks and one that works on twelve hundred."""
+
+    OPT_FIELDS = ("name,notes,completed,custom_fields,subtasks,stories,"
+                  "attachments,section")
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8800",
+                 token: str = TOKEN, verbose: bool = False):
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self.verbose = verbose
+        self.requests = 0
+        self.retries = 0
+
+    def _call(self, method: str, path: str, payload: dict | None = None) -> dict:
+        delay = 0.5
+        for attempt in range(5):
+            req = urllib.request.Request(
+                self.base_url + path,
+                data=json.dumps({"data": payload}).encode() if payload is not None else None,
+                method=method,
+            )
+            req.add_header("Authorization", f"Bearer {self.token}")
+            req.add_header("Content-Type", "application/json")
+            self.requests += 1
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    return json.loads(resp.read().decode() or "{}")
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode()
+                if exc.code == 429 and attempt < 4:
+                    wait = float(exc.headers.get("Retry-After") or delay)
+                    self.retries += 1
+                    if self.verbose:
+                        print(f"    429, waiting {wait:.1f}s")
+                    time.sleep(wait)
+                    delay *= 2
+                    continue
+                raise AsanaError(exc.code, body) from exc
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+                if attempt < 4:
+                    self.retries += 1
+                    time.sleep(delay)
+                    delay *= 2
+                    continue
+                raise AsanaError(599, str(exc)) from exc
+        raise AsanaError(599, "retries exhausted")
+
+    def tasks(self, project_gid: str) -> list[dict]:
+        out: list[dict] = []
+        path = f"/api/1.0/projects/{project_gid}/tasks?opt_fields={self.OPT_FIELDS}"
+        while True:
+            payload = self._call("GET", path)
+            out.extend(payload.get("data", []))
+            nxt = payload.get("next_page")
+            if not nxt:
+                return out
+            path = (f"/api/1.0/projects/{project_gid}/tasks"
+                    f"?opt_fields={self.OPT_FIELDS}&offset={nxt['offset']}")
+
+    def custom_fields(self, project_gid: str) -> list[dict]:
+        payload = self._call("GET", f"/api/1.0/projects/{project_gid}")
+        return payload.get("data", {}).get("custom_field_settings", [])
+
+    def create_task(self, project_gid: str, payload: dict) -> dict:
+        return self._call("POST", "/api/1.0/tasks",
+                          {**payload, "projects": [project_gid]})["data"]
+
+    def update_task(self, task_gid: str, payload: dict) -> dict:
+        return self._call("PUT", f"/api/1.0/tasks/{task_gid}", payload)["data"]
+
+    def delete_task(self, task_gid: str) -> None:
+        self._call("DELETE", f"/api/1.0/tasks/{task_gid}")
