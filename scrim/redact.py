@@ -1,0 +1,19 @@
+"""Turning an internal task into the version a client may see.
+
+Every function here is pure: task in, redacted task out, plus the reasons. That
+matters because it makes the interesting question testable without an Asana
+workspace. "Would this task leak anything" is answered by calling a function,
+not by running a sync and looking.
+
+The general rule throughout: when the policy is unclear about something, hold it
+back. A field nobody has decided about is not evidence that publishing it is
+safe.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+
+@dataclass
