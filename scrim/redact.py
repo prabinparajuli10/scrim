@@ -17,3 +17,20 @@ from dataclasses import dataclass, field
 
 
 @dataclass
+class Redaction:
+    """What crossed, what did not, and why."""
+
+    name: str
+    notes: str
+    completed: bool
+    section: str | None
+    custom_fields: list[dict] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
+    held: list[str] = field(default_factory=list)
+
+    @property
+    def blocked(self) -> bool:
+        """True when something was withheld that the policy expected to publish."""
+        return bool(self.held)
+
+
