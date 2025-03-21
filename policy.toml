@@ -1,0 +1,94 @@
+# What is allowed to cross into the client-facing project.
+#
+# Deny by default. A field that is not named here does not appear in the mirror,
+# so adding a new internal field to the main project is safe: it stays internal
+# until somebody deliberately adds a line to this file.
+#
+# The alternative shape, copy everything except a blocklist, fails the first
+# time anybody invents a field and nobody notices until a client reads it.
+
+[mirror]
+source_project = "proj_internal"
+target_project = "proj_client"
+
+# Structure that crosses.
+copy_task_name = true
+copy_sections = true
+copy_completed_flag = true
+
+# Structure that does not. Listed explicitly rather than left out, so the file
+# reads as a decision rather than an oversight.
+copy_subtasks = false
+copy_comments = false
+copy_activity = false
+copy_attachments = false
+copy_assignee = false
+copy_followers = false
+copy_dependencies = false
+
+# ---------------------------------------------------------------------------
+# Descriptions.
+#
+# The brief asks for descriptions to be mirrored. Descriptions are also where
+# the seller's bottom line gets pasted. Both are true, so the description is
+# split rather than copied: everything above the marker crosses, everything
+# below it does not.
+#
+# `strict` decides what happens to a description with no marker in it. On, and
+# an unmarked description is treated as entirely internal and does not cross.
+# That is the safe default: a description nobody has reviewed is not evidence
+# that it is safe to publish.
+
+[description]
+mode = "split_on_marker"
+marker = "--- internal ---"
+strict = true
+fallback_notice = "Details available from your agent."
+
+# Belt and braces. Even above the marker, a description matching any of these
+# is held rather than published, and the task is reported.
+forbidden_patterns = [
+  "(?i)walk[- ]?away",
+  "(?i)commission",
+  "(?i)vendor is (desperate|motivated|keen)",
+  "(?i)do not disclose",
+  "(?i)bottom line",
+  "ZZ-INTERNAL",
+]
+
+# ---------------------------------------------------------------------------
+# Custom fields.
+#
+# Named, not copied wholesale. An enum's option ids are different objects in
+# two different projects, so each field maps source gid to target gid, and enum
+# values map by option name rather than by id. Copying an option id across
+# projects either errors or silently lands on the wrong option.
+
+[[field]]
+source_gid = "cf_100"
+target_gid = "cf_200"
+name = "Status"
+type = "enum"
+match_enum_by = "name"
+
+[[field]]
+source_gid = "cf_101"
+target_gid = "cf_201"
+name = "List Price"
+type = "number"
+
+[[field]]
+source_gid = "cf_102"
+target_gid = "cf_202"
+name = "Agent"
+type = "text"
+
+[[field]]
+source_gid = "cf_103"
+target_gid = "cf_203"
+name = "Settlement Date"
+type = "date"
+
+# cf_104 Seller Walk-Away, cf_105 Commission Split, cf_106 Vendor Motivation
+# and cf_107 Internal Notes are deliberately absent. They stay internal because
+# they are not on this list, not because anything blocks them by name.
