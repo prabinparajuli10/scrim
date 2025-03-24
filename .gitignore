@@ -1,0 +1,8 @@
+# Local state, all of it regenerable
+data/
+shared/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.py[cod]
